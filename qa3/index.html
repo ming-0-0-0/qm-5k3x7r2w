@@ -755,6 +755,21 @@ html[data-theme="dark"] .heat .hc{color:#C9D4DF}
           <div class="ed-actions"><button id="cloudCodeSave" class="imp-btn" type="button">更换访问码并导出数据包</button></div>
 
           <div class="srow" style="margin-top:12px">
+            <div class="slabel">自动发布到云端<small>设置一次写入令牌，之后导入课表会自动提交，其他设备联网打开即更新（约 1–2 分钟）</small></div>
+          </div>
+          <div class="ip-row"><span>写入令牌</span><b id="ghState">未设置</b></div>
+          <div class="ip-row"><span>自动发布</span><b id="ghAutoState">关</b></div>
+          <label class="ed-f"><span>粘贴令牌</span><input id="ghToken" type="password" autocomplete="off" placeholder="github_pat_…（只存本机，不上传）"></label>
+          <div class="ed-actions">
+            <button id="ghSet" class="imp-btn" type="button">保存令牌</button>
+            <button id="ghAutoBtn" class="imp-btn ghost" type="button">开启自动发布</button>
+            <button id="ghNow" class="imp-btn ghost" type="button">立即发布</button>
+            <button id="ghClear" class="imp-btn ghost" type="button">清除令牌</button>
+          </div>
+          <div id="ghMsg" class="ed-msg"></div>
+          <div class="ed-msg" style="color:var(--sub)">令牌是 GitHub 的细粒度访问令牌，只授予本仓库 Contents 读写权限；建议设 90 天有效期，到期重设。令牌只存本机浏览器，不会写进页面或上传到别处。</div>
+
+          <div class="srow" style="margin-top:12px">
             <div class="slabel">本周课表图片<small>生成当前周的长图，可长按保存或下载，用于张贴、发群</small></div>
           </div>
           <div class="ed-actions">
@@ -2265,11 +2280,12 @@ if (typeof document !== 'undefined') {
       note: '更新 ' + Object.keys(inSet).length + ' 间'
     });
     applyImportData(data, { fileName: importState.fileName });
+    if (typeof ghMaybeAutoPublish === 'function') ghMaybeAutoPublish(data);
     var panel = importEl('importPanel');
     if (panel) panel.style.display = 'none';
     var rb = importEl('restoreBtn');
     if (rb) rb.style.display = '';
-    setImportMsg('已导入并保存到本浏览器：' + importState.fileName + '（' + data.records.length + ' 条）。如需推到其他设备，请在「数据 → 云端同步」导出数据包并替换云端 data.enc。', false);
+    setImportMsg('已导入并保存到本浏览器：' + importState.fileName + '（' + data.records.length + ' 条）。若未开启自动发布，可在「数据 → 云端同步」导出数据包替换云端 data.enc。', false);
     if (typeof importToast === 'function') importToast('导入完成：' + importState.fileName + ' · ' + data.records.length + ' 条');
     if (typeof closeSheet === 'function') closeSheet();
   }
@@ -3645,6 +3661,139 @@ if (typeof document !== 'undefined') {
     });
   }
 
+  /* ===== 自动发布到云端（GitHub Contents API，令牌只存本机） ===== */
+  var GH = { owner: 'ming-0-0-0', repo: 'qm-5k3x7r2w', branch: 'main' };
+  var GH_TOK_KEY = IMPORT_KEY + '_ghtok_v1';
+  var GH_AUTO_KEY = IMPORT_KEY + '_ghauto_v1';
+  function ghTok() {
+    try { return localStorage.getItem(GH_TOK_KEY) || ''; } catch (e) { return ''; }
+  }
+  function ghAuto() {
+    try { return localStorage.getItem(GH_AUTO_KEY) !== '0'; } catch (e) { return true; }
+  }
+  function ghRoomLabel() { return CLOUD.room === 'qa3' ? '实训3' : '实训1'; }
+  function ghMsg(t, err) { sMsg('ghMsg', t, err); }
+  function ghUI() {
+    var has = !!ghTok();
+    if (cl('ghState')) cl('ghState').textContent = has ? '已设置' : '未设置';
+    var on = ghAuto();
+    if (cl('ghAutoState')) cl('ghAutoState').textContent = on ? (has ? '开' : '开（未设令牌）') : '关';
+    if (cl('ghAutoBtn')) cl('ghAutoBtn').textContent = ghAuto() ? '关闭自动发布' : '开启自动发布';
+  }
+  function bufDecode(b64) {
+    return new TextDecoder().decode(b64buf(String(b64 || '').replace(/\s+/g, '')));
+  }
+  function ghReq(method, path, body) {
+    var tok = ghTok();
+    if (!tok) return Promise.reject(new Error('未设置写入令牌'));
+    var opt = { method: method, cache: 'no-store', headers: { Authorization: 'Bearer ' + tok, Accept: 'application/vnd.github+json' } };
+    if (body) {
+      opt.body = JSON.stringify(body);
+      opt.headers['Content-Type'] = 'application/json';
+    }
+    return fetch('https://api.github.com/repos/' + GH.owner + '/' + GH.repo + path, opt).then(function (r) {
+      return r.text().then(function (t) {
+        if (!r.ok) throw new Error('GitHub ' + r.status + ' · ' + String(t || '').slice(0, 140));
+        try { return t ? JSON.parse(t) : {}; } catch (e) { return {}; }
+      });
+    });
+  }
+  function ghSha(path) {
+    return ghReq('GET', '/contents/' + path + '?ref=' + GH.branch).then(function (j) { return j.sha || ''; })
+      .catch(function () { return ''; });
+  }
+  function ghPut(path, b64, msg) {
+    return ghSha(path).then(function (sha) {
+      var body = { message: msg, content: b64, branch: GH.branch };
+      if (sha) body.sha = sha;
+      return ghReq('PUT', '/contents/' + path, body);
+    });
+  }
+  function ghPublish(data) {
+    var code = CLOUD.code || '';
+    if (!code) {
+      try { code = localStorage.getItem(CLOUD.codeKey) || ''; } catch (e) { code = ''; }
+    }
+    if (!code) return Promise.reject(new Error('请先输入访问码解锁页面'));
+    if (!data || !data.records || !data.records.length) return Promise.reject(new Error('没有可发布的课表数据'));
+    return cloudEncrypt(data, code).then(function (pkg) {
+      var txt = JSON.stringify(pkg);
+      var b64 = bufB64(new TextEncoder().encode(txt).buffer);
+      var n = data.records.length;
+      var stamp = importNowStr().replace(/[-: ]/g, '').slice(0, 12);
+      var file = CLOUD.room + '_' + stamp + '.enc';
+      var ver = data.generatedAt || '';
+      return ghPut('history/' + file, b64, 'hist: ' + CLOUD.room + ' ' + ver).then(function () {
+        return ghReq('GET', '/contents/history/index.json?ref=' + GH.branch).then(function (meta) {
+          var cur = [];
+          try { cur = JSON.parse(bufDecode(meta.content)) || []; } catch (e) { cur = []; }
+          var entry = {
+            room: CLOUD.room, label: ghRoomLabel(), file: file, ver: ver,
+            records: n, bytes: txt.length, at: new Date().toISOString()
+          };
+          var mine = cur.filter(function (x) { return x && x.room === CLOUD.room; });
+          mine.push(entry);
+          mine.sort(function (a, b) { return String(b.at || '').localeCompare(String(a.at || '')); });
+          mine = mine.slice(0, 10);
+          var others = cur.filter(function (x) { return x && x.room !== CLOUD.room; });
+          var out = others.concat(mine);
+          var ib = bufB64(new TextEncoder().encode(JSON.stringify(out, null, 1)).buffer);
+          return ghPut('history/index.json', ib, 'hist index: ' + CLOUD.room);
+        });
+      }).catch(function () { /* 历史失败不影响主发布 */ }).then(function () {
+        return ghPut(CLOUD.room + '/data.enc', b64, 'data: ' + CLOUD.room + ' · ' + n + ' 条 · ' + ver);
+      }).then(function () {
+        return { n: n, file: file, ver: ver };
+      });
+    });
+  }
+  function ghDone(r, data) {
+    ghMsg('已发布到云端（' + r.n + ' 条），其他设备联网打开 1–2 分钟后即为最新版', false);
+    cloudState('已发布 · ' + (r.ver || '') + ' · ' + r.n + ' 条');
+    if (typeof importToast === 'function') importToast('已发布到云端 · ' + r.n + ' 条');
+  }
+  function ghFail(e) {
+    ghMsg('发布失败：' + ((e && e.message) || '未知错误') + '。可稍后点“立即发布”重试，或导出数据包手动上传', true);
+  }
+  function ghMaybeAutoPublish(data) {
+    if (!ghTok() || !ghAuto()) return;
+    ghMsg('正在自动发布到云端…', false);
+    ghPublish(data).then(function (r) { ghDone(r, data); }).catch(ghFail);
+  }
+  function ghPublishNow() {
+    if (!ghTok()) { ghMsg('请先设置写入令牌', true); return; }
+    ghMsg('正在发布…', false);
+    ghPublish(cloudPayload()).then(function (r) { ghDone(r, null); }).catch(ghFail);
+  }
+  function ghSaveTok() {
+    var v = (cl('ghToken').value || '').trim();
+    if (!/^[A-Za-z0-9_]{20,}$/.test(v)) { ghMsg('令牌格式不对，应形如 github_pat_… 或 ghp_…', true); return; }
+    ghMsg('正在验证令牌…', false);
+    try { localStorage.setItem(GH_TOK_KEY, v); } catch (e) { /* 忽略 */ }
+    ghReq('GET', '/contents/' + CLOUD.room + '/data.enc?ref=' + GH.branch).then(function () {
+      if (cl('ghToken')) cl('ghToken').value = '';
+      try { localStorage.setItem(GH_AUTO_KEY, '1'); } catch (e) { /* 忽略 */ }
+      ghUI();
+      ghMsg('令牌可用，已保存到本机（不会上传到别处）；自动发布已开启', false);
+    }).catch(function (e) {
+      try { localStorage.removeItem(GH_TOK_KEY); } catch (e2) { /* 忽略 */ }
+      ghUI();
+      ghMsg('令牌无效或权限不足：' + ((e && e.message) || ''), true);
+    });
+  }
+  function ghToggleAuto() {
+    var next = ghAuto() ? '0' : '1';
+    try { localStorage.setItem(GH_AUTO_KEY, next); } catch (e) { /* 忽略 */ }
+    ghUI();
+    ghMsg(next === '1' ? '已开启：导入课表后自动发布到云端' : '已关闭：导入后只存本机，需手动发布', false);
+  }
+  function ghClearTok() {
+    if (!window.confirm('清除后本机将无法自动发布，需重新粘贴令牌。继续？')) return;
+    try { localStorage.removeItem(GH_TOK_KEY); } catch (e) { /* 忽略 */ }
+    ghUI();
+    ghMsg('已清除本机令牌', false);
+  }
+
   (function () {
     if (cl('cloudOk')) {
       cl('cloudOk').addEventListener('click', function () {
@@ -3666,6 +3815,11 @@ if (typeof document !== 'undefined') {
     });
     if (cl('cloudEnc')) cl('cloudEnc').addEventListener('click', cloudExportPkg);
     if (cl('cloudCodeSave')) cl('cloudCodeSave').addEventListener('click', cloudChangeCode);
+    if (cl('ghSet')) cl('ghSet').addEventListener('click', ghSaveTok);
+    if (cl('ghNow')) cl('ghNow').addEventListener('click', ghPublishNow);
+    if (cl('ghAutoBtn')) cl('ghAutoBtn').addEventListener('click', ghToggleAuto);
+    if (cl('ghClear')) cl('ghClear').addEventListener('click', ghClearTok);
+    ghUI();
 
     var saved = loadImport();
     if (saved && saved.data && saved.data.records && saved.data.records.length) {
