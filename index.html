@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<meta name="referrer" content="no-referrer">
+<title>课表</title>
+<style>
+  :root{--bg:#f2f4f7;--card:#fff;--tx:#1b1f24;--sub:#6b7480;--line:#e5e8ee;--accent:#2f6bff}
+  @media (prefers-color-scheme:dark){:root{--bg:#15181d;--card:#1e2228;--tx:#e8ebf0;--sub:#98a2ae;--line:#2b313a;--accent:#5b8bff}}
+  *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+  body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Microsoft YaHei",sans-serif;
+       min-height:100vh;display:flex;flex-direction:column;align-items:center;padding:48px 18px calc(48px + env(safe-area-inset-bottom))}
+  h1{font-size:20px;margin:0 0 6px;letter-spacing:.5px}
+  .sub{color:var(--sub);font-size:13px;margin-bottom:28px;text-align:center}
+  .list{width:100%;max-width:420px;display:flex;flex-direction:column;gap:14px}
+  a.card{display:flex;align-items:center;justify-content:space-between;gap:12px;background:var(--card);
+         border:1px solid var(--line);border-radius:14px;padding:18px 18px;text-decoration:none;color:var(--tx);
+         box-shadow:0 1px 2px rgba(16,24,40,.04);transition:transform .12s,border-color .12s}
+  a.card:active{transform:scale(.985);border-color:var(--accent)}
+  .card b{font-size:17px;font-weight:600}
+  .card span{display:block;color:var(--sub);font-size:12.5px;margin-top:3px}
+  .arrow{color:var(--sub);font-size:18px}
+  .tip{max-width:420px;margin-top:26px;color:var(--sub);font-size:12.5px;line-height:1.75;text-align:center}
+</style>
+</head>
+<body>
+  <h1>课表</h1>
+  <div class="sub">首次打开需输入访问码，验证后本机记住</div>
+  <div class="list">
+    <a class="card" href="./qa3/">
+      <div><b>实训3 课表</b><span>当周 / 按周次查看</span></div>
+      <div class="arrow">›</div>
+    </a>
+    <a class="card" href="./qa1/">
+      <div><b>实训1 课表</b><span>当周 / 按周次查看</span></div>
+      <div class="arrow">›</div>
+    </a>
+  </div>
+  <div class="tip">课表数据由管理员统一发布，联网打开即为最新版本。</div>
+</body>
+</html>
