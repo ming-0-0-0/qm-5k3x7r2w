@@ -13260,6 +13260,10 @@ if (typeof document !== 'undefined') {
   }
   function cloudTry(code) {
     var err = cl('cloudErr'), ok = cl('cloudOk');
+    if (typeof crypto === 'undefined' || !crypto.subtle) {
+      if (err) err.textContent = '当前浏览器不支持解密，请点右上角…选“在浏览器打开”后重试。';
+      return;
+    }
     if (err) err.textContent = '';
     if (ok) { ok.disabled = true; ok.textContent = '验证中…'; }
     cloudLoad(code).then(function (data) {
