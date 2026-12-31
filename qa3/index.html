@@ -455,7 +455,7 @@ html[data-theme="dark"] .gear{background:#1E2630}
 
 
 /* --- 设置面板细节修正 --- */
-.term{line-height:1.55;text-wrap:balance}
+.term{line-height:1.55;text-wrap:balance;padding-right:82px}
 .ed-grid.wide{display:block;margin-bottom:8px}
 .ed-grid.wide label{width:100%}
 .ed-grid.wide select{text-align:left;text-align-last:left;padding:8px 10px}
@@ -468,7 +468,7 @@ html[data-theme="dark"] .heat .hc{color:#C9D4DF}
 
 /* ===== A 组：紧凑布局 ===== */
 .hdr{padding:11px 14px 0;margin-bottom:10px}
-.term{font-size:11px;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:30px}
+.term{font-size:11px;letter-spacing:.06em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-right:82px}
 .hdr-main{margin-top:4px}
 .stamp .big{font-size:34px}
 .stamp .small{font-size:12px}
@@ -513,6 +513,23 @@ html[data-theme="dark"] .heat .hc{color:#C9D4DF}
 
 .cloud-note{font-size:12px;color:var(--ink-3);margin-top:10px;line-height:1.55}
 .cloud-note b{color:var(--ink-2)}
+/* ===== 分享 ===== */
+.gear.share{right:56px}
+.hdr-side{padding-right:82px}
+.share-sheet{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-radius:18px 18px 0 0;
+  padding:14px 16px 20px;z-index:80;display:none;box-shadow:0 -10px 34px rgba(10,14,19,.22);max-width:600px;margin:0 auto}
+.share-sheet.on{display:block}
+.share-sheet h3{margin:2px 0 4px;font-size:15px;color:var(--ink)}
+.sh-sub{font-size:12px;color:var(--ink-3);line-height:1.55;margin-bottom:10px}
+.share-url{font-size:12px;color:var(--ink-2);background:var(--line-2);border-radius:10px;padding:10px 12px;
+  word-break:break-all;line-height:1.55;max-height:88px;overflow:auto;margin-bottom:12px;user-select:all;-webkit-user-select:all}
+.share-btns{display:flex;gap:8px}
+.share-btns button{flex:1 1 0;min-width:0;padding:11px 8px;border-radius:10px;border:1px solid var(--line);
+  background:var(--card);color:var(--ink);font-family:var(--f);font-size:13.5px;cursor:pointer}
+.share-btns button.primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.share-btns button:active{transform:scale(.98)}
+.share-msg{font-size:12px;color:var(--ink-3);margin-top:8px;min-height:15px}
+html[data-theme="dark"] .share-btns button.primary{background:#2C3742;border-color:#2C3742;color:#F4F5F7}
 </style>
 </head>
 <body>
@@ -521,6 +538,7 @@ html[data-theme="dark"] .heat .hc{color:#C9D4DF}
   <!-- ===== 页头 ===== -->
   <header class="hdr">
     <button class="gear" id="setBtn" type="button" aria-label="设置" title="设置">⚙</button>
+    <button class="gear share" id="shareBtn" type="button" aria-label="分享" title="分享"><svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.6 13.5l6.8 4M15.4 6.5l-6.8 4"/></svg></button>
     <div class="term" id="termTitle">2026–2027 学年第 1 学期 · 七个实训室统一课表</div>
     <div class="hdr-main">
       <div class="stamp">
@@ -804,6 +822,22 @@ html[data-theme="dark"] .heat .hc{color:#C9D4DF}
 
       </div>
     </div>
+  </div>
+
+  <!-- ===== 分享当前视图 ===== -->
+  <div id="shareMask" class="mask"></div>
+  <div id="shareSheet" class="share-sheet" role="dialog" aria-label="分享课表">
+    <h3>分享当前课表</h3>
+    <div class="sh-sub" id="shareSub">—</div>
+    <div class="share-url" id="shareOut">—</div>
+    <div class="share-btns">
+      <button type="button" class="primary" id="shareCopy">复制链接</button>
+      <button type="button" id="shareCopyText">复制文案</button>
+      <button type="button" id="shareSys">系统分享</button>
+    </div>
+    <div class="share-msg" id="shareMsg"></div>
+    <div class="sh-sub" style="margin:10px 0 0">对方打开后需输入访问码才能看到课表；链接里只有周次、星期与筛选条件，不含课表内容。</div>
+    <div class="share-btns" style="margin-top:10px"><button type="button" id="shareClose">关闭</button></div>
   </div>
 
   <div id="cloudMask" class="mask on">
@@ -1459,6 +1493,135 @@ function applyFilterOpen(){
   if (b) b.className = "fbody" + (open ? "" : " collapsed");
   if (t) t.setAttribute("aria-expanded", open ? "true" : "false");
 }
+
+// ---------- 分享当前视图 ----------
+var __shareApplied = false;
+function shareParams(){
+  try { return new URLSearchParams(location.search || ""); } catch (e) { return null; }
+}
+function shareApplyState(){
+  var qs = shareParams();
+  if (!qs) return false;
+  var touched = false;
+  var w = parseInt(qs.get("w") || "", 10);
+  var wSet = 0;
+  if (!isNaN(w) && w >= 1 && w <= TOTAL_WEEKS){ state.week = w; wSet = w; touched = true; }
+  var v = qs.get("v");
+  if (v === "week" || v === "today"){ state.view = v; touched = true; }
+  var d = parseInt(qs.get("d") || "", 10);
+  if (!isNaN(d) && d >= 0 && d < 7){ state.searchDay = d; touched = true; }
+  var s = qs.get("s");
+  if (s === "day" || s === "week" || s === "term"){ state.scope = s; touched = true; }
+  var rm = qs.get("room");
+  if (rm){ state.room = rm; touched = true; }
+  var q = qs.get("q");
+  if (q){ state.q = q; var qi = document.getElementById("q"); if (qi) qi.value = q; touched = true; }
+  if (wSet && ((state.scope || "week") === "week")) state.searchWeek = (wSet === CUR_WEEK_RAW ? 0 : wSet);
+  return touched;
+}
+function shareApplyOnce(){
+  if (__shareApplied) return;
+  __shareApplied = true;
+  try { if (shareApplyState()) render(); } catch (e) { /* 忽略 */ }
+}
+function shareStateText(){
+  var d = (typeof state.searchDay === "number") ? state.searchDay : -1;
+  var wkNum = (((state.scope || "week") === "week") && (state.searchWeek || 0) > 0) ? state.searchWeek : state.week;
+  var wk = (wkNum === CUR_WEEK_RAW) ? "本周" : ("第 " + wkNum + " 周");
+  var seg = (state.view === "week") ? "整周表格" : "当天";
+  var bits = [];
+  if (state.q && state.q.trim()) bits.push("搜「" + state.q.trim() + "」");
+  if (d >= 0 && d < 7) bits.push(DAY_NAMES[d]);
+  if (state.room && state.room !== "ALL") bits.push("教室 " + (ROOM_LABEL[state.room] || state.room));
+  if (!bits.length) bits.push(seg);
+  return wk + " · " + bits.join(" · ");
+}
+function shareUrl(){
+  if (!/^https?:/.test(location.protocol)) return "";
+  var base = location.origin + location.pathname;
+  var p = [];
+  var sc = state.scope || "week";
+  var wkNum = (sc === "week" && (state.searchWeek || 0) > 0) ? state.searchWeek : state.week;
+  if (wkNum && wkNum !== CUR_WEEK_RAW) p.push("w=" + wkNum);
+  var d = (typeof state.searchDay === "number") ? state.searchDay : -1;
+  if (d >= 0) p.push("d=" + d);
+  if (sc !== "week") p.push("s=" + sc);
+  if (state.room && state.room !== "ALL") p.push("room=" + encodeURIComponent(state.room));
+  if (state.q && state.q.trim()) p.push("q=" + encodeURIComponent(state.q.trim()));
+  if (d < 0 && !(state.q && state.q.trim()) && state.view === "week") p.push("v=week");
+  return base + (p.length ? "?" + p.join("&") : "");
+}
+function shareText(){
+  var t = (document.title || "课表") + " · " + shareStateText();
+  var u = shareUrl();
+  if (!u) return t + "\n（本机以文件方式打开，没有可分享的在线链接）";
+  return t + "\n" + u + "\n打开需输入访问码，课表数据已加密。";
+}
+function shareMsgTo(t, err){
+  var el = document.getElementById("shareMsg");
+  if (!el) return;
+  el.textContent = t || "";
+  el.style.color = err ? "#C0322A" : "";
+}
+function legacyCopy(t){
+  try {
+    var ta = document.createElement("textarea");
+    ta.value = t;
+    ta.style.position = "fixed";
+    ta.style.top = "-1000px";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.focus(); ta.select();
+    var ok = document.execCommand("copy");
+    document.body.removeChild(ta);
+    return ok;
+  } catch (e) { return false; }
+}
+function shareCopy(t, okMsg){
+  var done = function(){ shareMsgTo(okMsg || "已复制"); };
+  var fail = function(){ shareMsgTo("复制失败，请长按上面的链接手动复制", true); };
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(t).then(done).catch(function(){ if (legacyCopy(t)) done(); else fail(); });
+  } else if (legacyCopy(t)) done(); else fail();
+}
+function shareOpen(){
+  var u = shareUrl();
+  var out = document.getElementById("shareOut");
+  var sub = document.getElementById("shareSub");
+  if (sub) sub.textContent = shareStateText();
+  if (out) out.textContent = u || "本机以文件方式打开，无法生成在线链接；请改用线上地址打开后再分享。";
+  shareMsgTo("");
+  var mask = document.getElementById("shareMask");
+  var card = document.getElementById("shareSheet");
+  if (mask) mask.classList.add("on");
+  if (card) card.classList.add("on");
+}
+function shareClose(){
+  var mask = document.getElementById("shareMask");
+  var card = document.getElementById("shareSheet");
+  if (mask) mask.classList.remove("on");
+  if (card) card.classList.remove("on");
+}
+(function initShare(){
+  var b = document.getElementById("shareBtn");
+  if (b) b.addEventListener("click", shareOpen);
+  var m = document.getElementById("shareMask");
+  if (m) m.addEventListener("click", shareClose);
+  var c = document.getElementById("shareClose");
+  if (c) c.addEventListener("click", shareClose);
+  var cp = document.getElementById("shareCopy");
+  if (cp) cp.addEventListener("click", function(){ shareCopy(shareUrl(), "链接已复制"); });
+  var ct = document.getElementById("shareCopyText");
+  if (ct) ct.addEventListener("click", function(){ shareCopy(shareText(), "文案已复制，可直接粘贴到微信"); });
+  var sy = document.getElementById("shareSys");
+  if (sy){
+    if (!navigator.share) sy.style.display = "none";
+    sy.addEventListener("click", function(){
+      if (!navigator.share){ shareMsgTo("当前浏览器不支持系统分享", true); return; }
+      navigator.share({ title: document.title, text: shareText() }).catch(function(){});
+    });
+  }
+})();
 
 // 轻提示
 function importToast(text){
@@ -3550,6 +3713,7 @@ if (typeof document !== 'undefined') {
   function cloudHide() {
     var m = cl('cloudMask');
     if (m) m.classList.remove('on');
+    try { shareApplyOnce(); } catch (e) { /* 忽略 */ }
   }
   function cloudTry(code) {
     var err = cl('cloudErr'), ok = cl('cloudOk');
